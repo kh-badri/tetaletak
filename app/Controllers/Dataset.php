@@ -309,13 +309,8 @@ class Dataset extends BaseController
         $msg = "Import massal CSV selesai! {$totalInserted} baris data transaksi berhasil diimpor.";
         if ($summary && ($summary['status'] ?? '') === 'success') {
             $maxTerbentuk = (int) ($summary['max_kombinasi_terbentuk'] ?? 0);
-            $maxLolos     = (int) ($summary['max_kombinasi_lolos'] ?? 0);
-            $msg .= " Terdeteksi {$maxTerbentuk} tingkat kombinasi (1 s.d. {$maxTerbentuk} Produk)";
-            if ($maxLolos > 0) {
-                $msg .= " dan memenuhi threshold hingga Kombinasi {$maxLolos} Produk.";
-            } else {
-                $msg .= " (belum ada kombinasi yang lolos kedua threshold 0,2 & 0,5).";
-            }
+            $totalAturan  = number_format((int) ($summary['total_aturan_semua'] ?? 0), 0, ',', '.');
+            $msg .= " Terdeteksi {$maxTerbentuk} tingkat kombinasi (Kombinasi 1 s.d. {$maxTerbentuk} Produk) dengan total {$totalAturan} kandidat aturan. Lanjutkan ke halaman Rekomendasi untuk pengujian threshold.";
         }
 
         return redirect()->to('/dataset?tab=transaksi')->with('success', $msg);
@@ -406,8 +401,7 @@ class Dataset extends BaseController
     }
 
     /**
-     * Mendeteksi dan menghitung ringkasan kombinasi 1..N produk pada dataset aktif
-     * sesuai rumus 2 parameter Excel (Threshold Support 0,2 & Support x Confidence 0,5).
+     * Mendeteksi jumlah tingkat kombinasi 1..N produk yang terbentuk pada dataset aktif.
      */
     private function _getCombinationSummary(bool $forceRefresh = false): ?array
     {
@@ -428,6 +422,7 @@ class Dataset extends BaseController
                 (int) ($fpRow['trx_cnt'] ?? 0),
                 (int) ($fpRow['max_id'] ?? 0),
                 (int) ($fpRow['sum_qty'] ?? 0),
+                'v2_structure',
             ]);
 
             $cached = session()->get('dataset_kombinasi_cache');
@@ -436,7 +431,7 @@ class Dataset extends BaseController
             }
 
             $apriori = new AprioriService();
-            $summary = $apriori->summarizeDataset(0.2, 0.5);
+            $summary = $apriori->summarizeDataset();
 
             session()->set('dataset_kombinasi_cache', [
                 'fp'      => $fp,

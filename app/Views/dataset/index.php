@@ -75,7 +75,7 @@
                         <button type="button" @click="currentTab = 'transaksi'; showKombinasiPanel = true"
                                 class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-xs font-bold text-indigo-800 transition">
                             <span class="w-2 h-2 rounded-full bg-indigo-600"></span>
-                            Terdeteksi 1 s.d. <?= (int) $kombinasiSummary['max_kombinasi_terbentuk'] ?> Kombinasi (Lolos s.d. K<?= (int) $kombinasiSummary['max_kombinasi_lolos'] ?>)
+                            Terdeteksi 1 s.d. <?= (int) $kombinasiSummary['max_kombinasi_terbentuk'] ?> Kombinasi Produk
                         </button>
                     <?php endif; ?>
                 </div>
@@ -244,25 +244,25 @@
 
             <?php if ($hasKombinasi) : ?>
                 <?php
-                    $maxTerbentuk     = (int) ($kombinasiSummary['max_kombinasi_terbentuk'] ?? 0);
-                    $maxLolos         = (int) ($kombinasiSummary['max_kombinasi_lolos'] ?? 0);
-                    $maxBasket        = (int) ($kombinasiSummary['max_basket_size'] ?? 0);
-                    $totalAturanSemua = (int) ($kombinasiSummary['total_aturan_semua'] ?? 0);
-                    $totalLolosSemua  = (int) ($kombinasiSummary['total_lolos_semua'] ?? 0);
-                    $levelsSummary    = $kombinasiSummary['levels'] ?? [];
+                    $maxTerbentuk      = (int) ($kombinasiSummary['max_kombinasi_terbentuk'] ?? 0);
+                    $maxBasket         = (int) ($kombinasiSummary['max_basket_size'] ?? 0);
+                    $totalTrxSummary   = (int) ($kombinasiSummary['total_transaksi'] ?? 0);
+                    $totalItemsetSemua = (int) ($kombinasiSummary['total_itemset_semua'] ?? 0);
+                    $totalAturanSemua  = (int) ($kombinasiSummary['total_aturan_semua'] ?? 0);
+                    $levelsSummary     = $kombinasiSummary['levels'] ?? [];
                 ?>
-                <!-- PANEL DETEKSI OTOMATIS KOMBINASI DATASET (SESUAI EXCEL) -->
+                <!-- PANEL DETEKSI OTOMATIS KOMBINASI DATASET -->
                 <div class="bg-white rounded-3xl shadow-md shadow-sky-900/5 border <?= $justImported ? 'border-teal-300 ring-2 ring-teal-500/20' : 'border-sky-100' ?> overflow-hidden mb-6">
                     <div class="p-5 bg-gradient-to-r from-slate-800 to-sky-900 text-white flex flex-col md:flex-row md:items-center justify-between gap-3">
                         <div>
                             <div class="flex flex-wrap items-center gap-2 mb-1">
-                                <h2 class="text-base sm:text-lg font-black">Deteksi Otomatis Kombinasi Dataset</h2>
+                                <h2 class="text-base sm:text-lg font-black">Deteksi Kombinasi Produk pada Dataset</h2>
                                 <?php if ($justImported) : ?>
                                     <span class="px-2.5 py-0.5 rounded-full bg-teal-500 text-white text-[10px] font-bold uppercase tracking-wider">Baru Diimpor</span>
                                 <?php endif; ?>
                             </div>
                             <p class="text-xs text-sky-200">
-                                Dihitung sesuai metode Excel pada <?= number_format($kombinasiSummary['total_transaksi'] ?? 0, 0, ',', '.') ?> transaksi (Treshold Support: <strong><?= $kombinasiSummary['threshold_support'] ?></strong>, Treshold Supp&times;Conf: <strong><?= $kombinasiSummary['threshold_support_confidence'] ?></strong>).
+                                Terdeteksi otomatis dari <?= number_format($totalTrxSummary, 0, ',', '.') ?> transaksi aktif (pengujian threshold &amp; hasil memenuhi/tidak dilakukan pada halaman Rekomendasi).
                             </p>
                         </div>
                         <div class="flex flex-wrap items-center gap-2 shrink-0">
@@ -272,7 +272,7 @@
                             </button>
                             <a href="<?= base_url('rekomendasi') ?>"
                                class="inline-flex items-center gap-1.5 bg-[#0EA5E9] hover:bg-[#0284C7] text-white px-4 py-2 rounded-xl text-xs font-bold shadow transition">
-                                <span>Proses Rekomendasi</span>
+                                <span>Proses ke Halaman Rekomendasi</span>
                                 <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 7l5 5m0 0l-5 5m5-5H6"/>
                                 </svg>
@@ -280,7 +280,7 @@
                         </div>
                     </div>
 
-                    <!-- Ringkasan 4 Angka Utama -->
+                    <!-- Ringkasan 4 Angka Struktur Dataset -->
                     <div class="grid grid-cols-2 md:grid-cols-4 gap-3 p-4 bg-sky-50/40 border-b border-sky-100">
                         <div class="bg-white p-3.5 rounded-2xl border border-sky-100">
                             <span class="text-[11px] font-bold text-slate-400 uppercase block">Kombinasi Terdeteksi</span>
@@ -290,79 +290,59 @@
                             <span class="text-[11px] text-slate-500">Maks <?= $maxBasket ?> item/transaksi</span>
                         </div>
                         <div class="bg-white p-3.5 rounded-2xl border border-sky-100">
-                            <span class="text-[11px] font-bold text-slate-400 uppercase block">Memenuhi Threshold</span>
-                            <div class="text-base sm:text-lg font-black <?= $maxLolos > 0 ? 'text-teal-600' : 'text-amber-600' ?> mt-0.5">
-                                <?= $maxLolos > 0 ? "Hingga Kombinasi {$maxLolos}" : 'Belum Ada (0)' ?>
-                            </div>
-                            <span class="text-[11px] text-slate-500">Status Ya / Ya (0,2 &amp; 0,5)</span>
-                        </div>
-                        <div class="bg-white p-3.5 rounded-2xl border border-sky-100">
-                            <span class="text-[11px] font-bold text-slate-400 uppercase block">Total Aturan Terbentuk</span>
-                            <div class="text-base sm:text-lg font-black text-[#0284C7] mt-0.5">
-                                <?= number_format($totalAturanSemua, 0, ',', '.') ?> <span class="text-xs font-normal text-slate-500">aturan</span>
-                            </div>
-                            <span class="text-[11px] text-slate-500"><?= (int) ($kombinasiSummary['total_produk_unik'] ?? 0) ?> produk aktif</span>
-                        </div>
-                        <div class="bg-white p-3.5 rounded-2xl border border-sky-100">
-                            <span class="text-[11px] font-bold text-slate-400 uppercase block">Total Lolos (Ya/Ya)</span>
+                            <span class="text-[11px] font-bold text-slate-400 uppercase block">Produk Aktif Terbaca</span>
                             <div class="text-base sm:text-lg font-black text-teal-600 mt-0.5">
-                                <?= number_format($totalLolosSemua, 0, ',', '.') ?> <span class="text-xs font-normal text-slate-500">aturan</span>
+                                <?= number_format((int) ($kombinasiSummary['total_produk_unik'] ?? 0), 0, ',', '.') ?> <span class="text-xs font-normal text-slate-500">produk</span>
+                            </div>
+                            <span class="text-[11px] text-slate-500">Dari <?= number_format($totalTrxSummary, 0, ',', '.') ?> struk belanja</span>
+                        </div>
+                        <div class="bg-white p-3.5 rounded-2xl border border-sky-100">
+                            <span class="text-[11px] font-bold text-slate-400 uppercase block">Total Kelompok (Itemset)</span>
+                            <div class="text-base sm:text-lg font-black text-[#0284C7] mt-0.5">
+                                <?= number_format($totalItemsetSemua, 0, ',', '.') ?> <span class="text-xs font-normal text-slate-500">kelompok</span>
+                            </div>
+                            <span class="text-[11px] text-slate-500">Kemunculan bersama &ge; 2 kali</span>
+                        </div>
+                        <div class="bg-white p-3.5 rounded-2xl border border-sky-100">
+                            <span class="text-[11px] font-bold text-slate-400 uppercase block">Total Kandidat Aturan</span>
+                            <div class="text-base sm:text-lg font-black text-indigo-700 mt-0.5">
+                                <?= number_format($totalAturanSemua, 0, ',', '.') ?> <span class="text-xs font-normal text-slate-500">aturan</span>
                             </div>
                             <span class="text-[11px] text-slate-500">Dari K1 s.d. K<?= $maxTerbentuk ?></span>
                         </div>
                     </div>
 
-                    <!-- Rincian Per Level Kombinasi -->
+                    <!-- Rincian Per Level Kombinasi (Struktur Dataset Saja) -->
                     <div x-show="showKombinasiPanel" class="overflow-x-auto">
                         <table class="w-full text-xs text-left">
                             <thead class="bg-slate-50 text-slate-600 text-[11px] uppercase font-bold border-b border-sky-100">
                                 <tr>
                                     <th class="px-4 py-3">Tingkat Kombinasi</th>
-                                    <th class="px-3 py-3 text-center">Total Aturan</th>
-                                    <th class="px-3 py-3 text-center">Memenuhi Keduanya (Ya/Ya)</th>
-                                    <th class="px-3 py-3 text-center">Support Saja (Ya/Tidak)</th>
-                                    <th class="px-3 py-3 text-center">Tidak Memenuhi (Tidak/Tidak)</th>
-                                    <th class="px-4 py-3">Aturan Terbaik (Rank #1)</th>
+                                    <th class="px-3 py-3 text-center">Jumlah Itemset (&ge; 2 Trx)</th>
+                                    <th class="px-3 py-3 text-center">Jumlah Kandidat Aturan</th>
+                                    <th class="px-3 py-3 text-center">Frekuensi Tertinggi</th>
+                                    <th class="px-4 py-3">Contoh Kelompok Produk Paling Sering Dibeli</th>
                                 </tr>
                             </thead>
                             <tbody class="divide-y divide-slate-100 text-slate-800">
                                 <?php foreach ($levelsSummary as $lvl => $rowL) : ?>
-                                    <?php $topR = $rowL['top_rule'] ?? null; ?>
                                     <tr class="hover:bg-sky-50/40 transition">
                                         <td class="px-4 py-2.5 font-bold text-slate-900 whitespace-nowrap">
                                             Kombinasi <?= (int) $lvl ?> Produk
                                         </td>
-                                        <td class="px-3 py-2.5 text-center font-mono font-bold text-slate-700">
-                                            <?= number_format((int) ($rowL['total_aturan'] ?? 0), 0, ',', '.') ?>
+                                        <td class="px-3 py-2.5 text-center font-mono font-semibold text-slate-700">
+                                            <?= number_format((int) ($rowL['jumlah_itemset'] ?? 0), 0, ',', '.') ?>
                                         </td>
-                                        <td class="px-3 py-2.5 text-center">
-                                            <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold <?= ($rowL['lolos_both'] ?? 0) > 0 ? 'bg-teal-50 text-teal-700 border border-teal-200' : 'bg-slate-100 text-slate-500' ?>">
-                                                <?= number_format((int) ($rowL['lolos_both'] ?? 0), 0, ',', '.') ?>
-                                            </span>
+                                        <td class="px-3 py-2.5 text-center font-mono font-bold text-[#0284C7]">
+                                            <?= number_format((int) ($rowL['total_aturan'] ?? 0), 0, ',', '.') ?> aturan
                                         </td>
-                                        <td class="px-3 py-2.5 text-center">
-                                            <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
-                                                <?= number_format((int) ($rowL['lolos_supp'] ?? 0), 0, ',', '.') ?>
-                                            </span>
-                                        </td>
-                                        <td class="px-3 py-2.5 text-center">
-                                            <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-slate-100 text-slate-600 border border-slate-200">
-                                                <?= number_format((int) ($rowL['tidak_lolos'] ?? 0), 0, ',', '.') ?>
-                                            </span>
+                                        <td class="px-3 py-2.5 text-center font-mono text-slate-700 whitespace-nowrap">
+                                            <?= number_format((int) ($rowL['max_frekuensi'] ?? 0), 0, ',', '.') ?> / <?= $totalTrxSummary ?> trx
                                         </td>
                                         <td class="px-4 py-2.5 text-xs text-slate-600">
-                                            <?php if ($topR) : ?>
-                                                <div class="font-semibold text-slate-800 truncate max-w-md" title="<?= esc($topR['aturan']) ?>">
-                                                    <?= esc($topR['aturan']) ?>
-                                                </div>
-                                                <div class="text-[11px] font-mono text-[#0284C7] mt-0.5">
-                                                    Support: <?= number_format((float) $topR['support'], 4, ',', '.') ?> &bull;
-                                                    Conf: <?= number_format((float) $topR['confidence'], 4, ',', '.') ?> &bull;
-                                                    Supp&times;Conf: <strong><?= number_format((float) $topR['support_x_confidence'], 4, ',', '.') ?></strong>
-                                                </div>
-                                            <?php else : ?>
-                                                <span class="text-slate-400">-</span>
-                                            <?php endif; ?>
+                                            <div class="font-medium text-slate-800 truncate max-w-lg" title="<?= esc($rowL['contoh_kombinasi'] ?? '-') ?>">
+                                                <?= esc($rowL['contoh_kombinasi'] ?? '-') ?>
+                                            </div>
                                         </td>
                                     </tr>
                                 <?php endforeach; ?>

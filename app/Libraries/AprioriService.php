@@ -233,81 +233,107 @@ class AprioriService
     }
 
     /**
-     * Ringkasan deteksi kombinasi 1..N produk pada dataset aktif (sesuai perhitungan Excel).
+     * Ringkasan struktur kombinasi 1..N produk pada dataset aktif (tanpa pengujian threshold).
      */
-    public function summarizeDataset(float $thresholdSupport = 0.2, float $thresholdSupportConfidence = 0.5): array
+    public function summarizeDataset(): array
     {
-        $res = $this->run($thresholdSupport, $thresholdSupportConfidence);
-        if (($res['status'] ?? 'error') !== 'success') {
+        $this->_loadData();
+
+        if ($this->transactionCount === 0) {
             return [
-                'status'                       => 'empty',
-                'total_transaksi'              => 0,
-                'total_produk_unik'            => 0,
-                'max_basket_size'              => 0,
-                'max_kombinasi_terbentuk'      => 0,
-                'max_kombinasi_lolos'          => 0,
-                'threshold_support'            => $thresholdSupport,
-                'threshold_support_confidence' => $thresholdSupportConfidence,
-                'total_aturan_semua'           => 0,
-                'total_lolos_semua'            => 0,
-                'levels'                       => [],
+                'status'                  => 'empty',
+                'total_transaksi'         => 0,
+                'total_produk_unik'       => 0,
+                'max_basket_size'         => 0,
+                'max_kombinasi_terbentuk' => 0,
+                'total_itemset_semua'     => 0,
+                'total_aturan_semua'      => 0,
+                'levels'                  => [],
             ];
         }
 
-        $levelsSummary = [];
-        $totalAturanSemua = 0;
-        $totalLolosSemua = 0;
+        $N = $this->transactionCount;
+        $itemCounts = [];
+        $maxBasketSize = 0;
+        foreach ($this->transactions as $trx) {
+            $maxBasketSize = max($maxBasketSize, count($trx));
+            foreach ($trx as $itemId) {
+                $itemCounts[$itemId] = ($itemCounts[$itemId] ?? 0) + 1;
+            }
+        }
+        arsort($itemCounts);
 
-        foreach (($res['kombinasi_levels'] ?? []) as $lvl => $lvlData) {
-            $rules = $lvlData['rules'] ?? [];
-            $top = $rules[0] ?? null;
-            $totalAturan = (int) ($lvlData['total_aturan'] ?? 0);
-            $lolosBoth   = (int) ($lvlData['lolos_both'] ?? 0);
+        $levelsSummary     = [];
+        $totalItemsetSemua = 0;
+        $totalAturanSemua  = 0;
 
-            $totalAturanSemua += $totalAturan;
-            $totalLolosSemua  += $lolosBoth;
+        // Kombinasi 1 produk
+        $k1Count = count($itemCounts);
+        $top1Id  = array_key_first($itemCounts);
+        $top1Freq = $top1Id !== null ? $itemCounts[$top1Id] : 0;
+        $totalItemsetSemua += $k1Count;
+        $totalAturanSemua  += $k1Count;
 
-            $levelsSummary[(int) $lvl] = [
-                'level'        => (int) $lvl,
-                'total_aturan' => $totalAturan,
-                'lolos_both'   => $lolosBoth,
-                'lolos_supp'   => (int) ($lvlData['lolos_supp'] ?? 0),
-                'tidak_lolos'  => (int) ($lvlData['tidak_lolos'] ?? 0),
-                'top_rule'     => $top ? [
-                    'aturan'               => $top['aturan'] ?? '',
-                    'support'              => (float) ($top['support'] ?? 0),
-                    'confidence'           => (float) ($top['confidence'] ?? 0),
-                    'support_x_confidence' => (float) ($top['support_x_confidence'] ?? 0),
-                    'lolos'                => (bool) ($top['lolos'] ?? false),
-                ] : null,
+        $levelsSummary[1] = [
+            'level'          => 1,
+            'jumlah_itemset' => $k1Count,
+            'total_aturan'   => $k1Count,
+            'max_frekuensi'  => $top1Freq,
+            'contoh_kombinasi' => $top1Id !== null ? ($this->itemNames[$top1Id] ?? (string) $top1Id) : '-',
+        ];
+
+        // Kombinasi 2..N produk
+        $maxLevel = min(12, $maxBasketSize);
+        $maxKombinasiTerbentuk = 1;
+
+        for ($k = 2; $k <= $maxLevel; $k++) {
+            $frequentItemsets = $this->_countLevelItemsets($k, $itemCounts);
+            $jmlItemset = count($frequentItemsets);
+            if ($jmlItemset === 0) {
+                continue;
+            }
+
+            $totalAturan = $jmlItemset * $k;
+            $totalItemsetSemua += $jmlItemset;
+            $totalAturanSemua  += $totalAturan;
+            $maxKombinasiTerbentuk = $k;
+
+            arsort($frequentItemsets);
+            $topKey  = array_key_first($frequentItemsets);
+            $topFreq = $topKey !== null ? $frequentItemsets[$topKey] : 0;
+            $topNames = [];
+            if ($topKey !== null) {
+                foreach (explode('|', $topKey) as $pid) {
+                    $topNames[] = $this->itemNames[$pid] ?? (string) $pid;
+                }
+            }
+
+            $levelsSummary[$k] = [
+                'level'            => $k,
+                'jumlah_itemset'   => $jmlItemset,
+                'total_aturan'     => $totalAturan,
+                'max_frekuensi'    => $topFreq,
+                'contoh_kombinasi' => !empty($topNames) ? implode(' + ', $topNames) : '-',
             ];
         }
 
         return [
-            'status'                       => 'success',
-            'total_transaksi'              => (int) ($res['total_transaksi'] ?? 0),
-            'total_produk_unik'            => (int) ($res['total_produk'] ?? 0),
-            'max_basket_size'              => (int) ($res['max_basket_size'] ?? 0),
-            'max_kombinasi_terbentuk'      => (int) ($res['max_kombinasi_terbentuk'] ?? 0),
-            'max_kombinasi_lolos'          => (int) ($res['max_kombinasi_lolos'] ?? 0),
-            'threshold_support'            => $thresholdSupport,
-            'threshold_support_confidence' => $thresholdSupportConfidence,
-            'total_aturan_semua'           => $totalAturanSemua,
-            'total_lolos_semua'            => $totalLolosSemua,
-            'levels'                       => $levelsSummary,
+            'status'                  => 'success',
+            'total_transaksi'         => $N,
+            'total_produk_unik'       => $k1Count,
+            'max_basket_size'         => $maxBasketSize,
+            'max_kombinasi_terbentuk' => $maxKombinasiTerbentuk,
+            'total_itemset_semua'     => $totalItemsetSemua,
+            'total_aturan_semua'      => $totalAturanSemua,
+            'levels'                  => $levelsSummary,
         ];
     }
 
     /**
-     * Menghitung dan menyusun aturan kombinasi ke-k (k >= 2) secara seragam.
+     * Menghitung itemset kombinasi ke-k (muncul minimal 2 transaksi) secara seragam.
      */
-    private function _buildLevelRules(
-        int $k,
-        array $itemCounts,
-        int $N,
-        float $thresholdSupport,
-        float $thresholdSupportConfidence
-    ): array {
+    private function _countLevelItemsets(int $k, array $itemCounts): array
+    {
         $levelCounts = [];
         foreach ($this->transactions as $trx) {
             $items = array_values($trx);
@@ -330,6 +356,21 @@ class AprioriService
         if (empty($frequentItemsets) && !empty($levelCounts)) {
             $frequentItemsets = $levelCounts;
         }
+
+        return $frequentItemsets;
+    }
+
+    /**
+     * Menghitung dan menyusun aturan kombinasi ke-k (k >= 2) secara seragam.
+     */
+    private function _buildLevelRules(
+        int $k,
+        array $itemCounts,
+        int $N,
+        float $thresholdSupport,
+        float $thresholdSupportConfidence
+    ): array {
+        $frequentItemsets = $this->_countLevelItemsets($k, $itemCounts);
 
         $sortTuples = function ($a, $b) {
             if ($b[0] !== $a[0]) {
