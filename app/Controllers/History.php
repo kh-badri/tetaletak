@@ -97,6 +97,8 @@ class History extends BaseController
             'kombinasi_1'                  => $analisisData['kombinasi_1'] ?? [],
             'kombinasi_2'                  => $analisisData['kombinasi_2'] ?? ($analisisData['rules'] ?? []),
             'kombinasi_3'                  => $analisisData['kombinasi_3'] ?? [],
+            'kombinasi_4'                  => $analisisData['kombinasi_4'] ?? [],
+            'kombinasi_levels'             => $analisisData['kombinasi_levels'] ?? [],
             'rules'                        => $analisisData['rules'] ?? [],
             'rekomendasi_tataletak'        => $rekomendasiData,
             'kesimpulan_excel'             => $analisisData['kesimpulan_excel'] ?? []

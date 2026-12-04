@@ -10,6 +10,22 @@
     $kombinasi1  = $hasil['kombinasi_1'] ?? [];
     $kombinasi2  = $hasil['kombinasi_2'] ?? [];
     $kombinasi3  = $hasil['kombinasi_3'] ?? [];
+    $kombinasi4  = $hasil['kombinasi_4'] ?? [];
+    $kombinasiLevels = $hasil['kombinasi_levels'] ?? [];
+    if (empty($kombinasiLevels)) {
+        foreach ([1 => $kombinasi1, 2 => $kombinasi2, 3 => $kombinasi3, 4 => $kombinasi4] as $lvl => $rows) {
+            if (!empty($rows)) {
+                $kombinasiLevels[$lvl] = [
+                    'level'        => $lvl,
+                    'total_aturan' => count($rows),
+                    'lolos_both'   => count(array_filter($rows, fn($r) => !empty($r['lolos']))),
+                    'lolos_supp'   => count(array_filter($rows, fn($r) => ($r['memenuhi_support'] ?? '') === 'Ya' && ($r['memenuhi_sxc'] ?? '') !== 'Ya')),
+                    'tidak_lolos'  => count(array_filter($rows, fn($r) => ($r['memenuhi_support'] ?? '') !== 'Ya')),
+                    'rules'        => $rows,
+                ];
+            }
+        }
+    }
     $isFallback  = $hasil['is_fallback_ranking'] ?? false;
 ?>
 
@@ -255,168 +271,112 @@
         </div>
 
         <!-- =================================================================== -->
-        <!-- TAB 2: PERHITUNGAN MANUAL & RANKING                                 -->
+        <!-- TAB 2: PERHITUNGAN MANUAL & RANKING (KOMBINASI 1 - 10 PRODUK)       -->
         <!-- =================================================================== -->
         <div x-show="activeTab === 'perhitungan'" x-transition.opacity style="display: none;">
             <div class="bg-white rounded-3xl shadow-md shadow-sky-900/5 border border-sky-100 overflow-hidden mb-8">
-                
-                <div class="p-5 bg-slate-800 text-white flex flex-col md:flex-row md:items-center justify-between gap-3">
-                    <div class="flex flex-wrap items-center gap-1.5 bg-black/30 p-1 rounded-xl text-xs">
-                        <button type="button" @click="subTabKomb = 'k1'" 
-                                :class="subTabKomb === 'k1' ? 'bg-[#0284C7] text-white font-bold shadow' : 'text-slate-300 hover:text-white'"
-                                class="px-3.5 py-2 rounded-lg transition">
-                            Kombinasi 1 Produk (<?= count($kombinasi1) ?>)
-                        </button>
-                        <button type="button" @click="subTabKomb = 'k2'" 
-                                :class="subTabKomb === 'k2' ? 'bg-[#0284C7] text-white font-bold shadow' : 'text-slate-300 hover:text-white'"
-                                class="px-3.5 py-2 rounded-lg transition">
-                            Kombinasi 2 Produk (<?= count($kombinasi2) ?>)
-                        </button>
-                        <button type="button" @click="subTabKomb = 'k3'" 
-                                :class="subTabKomb === 'k3' ? 'bg-[#0284C7] text-white font-bold shadow' : 'text-slate-300 hover:text-white'"
-                                class="px-3.5 py-2 rounded-lg transition">
-                            Kombinasi 3 Produk (<?= count($kombinasi3) ?>)
-                        </button>
+
+                <div class="p-5 bg-slate-800 text-white flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                    <div class="flex flex-wrap items-center gap-1.5 bg-black/30 p-1.5 rounded-xl text-xs">
+                        <?php foreach ($kombinasiLevels as $lvl => $lvlData): ?>
+                            <?php $rulesLvl = $lvlData['rules'] ?? []; ?>
+                            <button type="button" @click="subTabKomb = 'k<?= (int)$lvl ?>'"
+                                    :class="subTabKomb === 'k<?= (int)$lvl ?>' ? 'bg-[#0284C7] text-white font-bold shadow' : 'text-slate-300 hover:text-white'"
+                                    class="px-3 py-1.5 rounded-lg transition">
+                                Kombinasi <?= (int)$lvl ?> Produk (<?= count($rulesLvl) ?>)
+                            </button>
+                        <?php endforeach; ?>
                     </div>
-                    <input type="text" x-model="searchTeknis" placeholder="Cari produk dalam tabel..." 
-                           class="px-3.5 py-2 rounded-xl bg-slate-700 border border-slate-600 text-xs text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-sky-400">
+                    <input type="text" x-model="searchTeknis" placeholder="Cari produk dalam tabel..."
+                           class="px-3.5 py-2 rounded-xl bg-slate-700 border border-slate-600 text-xs text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-sky-400 shrink-0">
                 </div>
 
-                <!-- SUB-TAB: KOMBINASI 2 PRODUK -->
-                <div x-show="subTabKomb === 'k2'" class="overflow-x-auto max-h-[600px] overflow-y-auto" style="display: none;">
-                    <table class="w-full text-xs text-left">
-                        <thead class="sticky top-0 bg-sky-50 text-slate-700 text-[11px] uppercase font-bold border-b border-sky-100 z-10">
-                            <tr>
-                                <th class="px-3 py-3 text-center w-12">Rank</th>
-                                <th class="px-4 py-3">Aturan (If Buy ... Then Buy ...)</th>
-                                <th class="px-3 py-3 text-center">Support (AB/N)</th>
-                                <th class="px-3 py-3 text-center">Confidence (AB/THEN)</th>
-                                <th class="px-3 py-3 text-center">Support &times; Confidence</th>
-                                <th class="px-3 py-3 text-center">Memenuhi T. Support</th>
-                                <th class="px-3 py-3 text-center">Memenuhi T. Supp×Conf</th>
-                            </tr>
-                        </thead>
-                        <tbody class="divide-y divide-slate-100">
-                            <?php foreach ($kombinasi2 as $i => $row): ?>
-                                <tr data-search="<?= strtolower(esc($row['aturan'])) ?>"
-                                    x-show="searchTeknis === '' || $el.dataset.search.includes(searchTeknis.toLowerCase())"
-                                    class="hover:bg-sky-50/40">
-                                    <td class="px-3 py-2.5 text-center font-bold text-slate-400"><?= $i + 1 ?></td>
-                                    <td class="px-4 py-2.5 font-semibold text-slate-800">
-                                        If Buy <span class="text-[#0284C7]"><?= esc($row['antecedent']) ?></span> Then Buy <span class="text-indigo-700"><?= esc($row['consequent']) ?></span>
-                                    </td>
-                                    <td class="px-3 py-2.5 text-center font-mono whitespace-nowrap">
-                                        <?= $row['jumlah_transaksi'] ?>/<?= $row['total_transaksi'] ?> = <strong><?= number_format($row['support'], 4, ',', '.') ?></strong>
-                                    </td>
-                                    <td class="px-3 py-2.5 text-center font-mono whitespace-nowrap">
-                                        <?= $row['jumlah_transaksi'] ?>/<?= $row['count_then'] ?> = <strong><?= number_format($row['confidence'], 4, ',', '.') ?></strong>
-                                    </td>
-                                    <td class="px-3 py-2.5 text-center font-mono font-black text-[#0284C7]">
-                                        <?= number_format($row['support_x_confidence'], 4, ',', '.') ?>
-                                    </td>
-                                    <td class="px-3 py-2.5 text-center">
-                                        <span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold <?= $row['memenuhi_support'] === 'Ya' ? 'bg-teal-50 text-teal-700 border border-teal-200' : 'bg-slate-100 text-slate-500' ?>">
-                                            <?= $row['memenuhi_support'] ?>
-                                        </span>
-                                    </td>
-                                    <td class="px-3 py-2.5 text-center">
-                                        <span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold <?= $row['memenuhi_sxc'] === 'Ya' ? 'bg-teal-50 text-teal-700 border border-teal-200' : 'bg-slate-100 text-slate-500' ?>">
-                                            <?= $row['memenuhi_sxc'] ?>
-                                        </span>
-                                    </td>
-                                </tr>
-                            <?php endforeach; ?>
-                        </tbody>
-                    </table>
-                </div>
+                <?php foreach ($kombinasiLevels as $lvl => $lvlData): ?>
+                    <?php
+                        $rulesLvl    = $lvlData['rules'] ?? [];
+                        $totalAturan = (int)($lvlData['total_aturan'] ?? count($rulesLvl));
+                        $lolosBoth   = (int)($lvlData['lolos_both'] ?? 0);
+                        $lolosSupp   = (int)($lvlData['lolos_supp'] ?? 0);
+                        $tidakLolos  = (int)($lvlData['tidak_lolos'] ?? 0);
+                    ?>
+                    <div x-show="subTabKomb === 'k<?= (int)$lvl ?>'" <?= (int)$lvl === 1 ? '' : 'style="display: none;"' ?>>
+                        <div class="px-5 py-3 bg-sky-50/70 border-b border-sky-100 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-700">
+                            <div>
+                                <strong>Kombinasi <?= (int)$lvl ?> Produk:</strong>
+                                Total <span class="font-bold text-slate-900"><?= number_format($totalAturan, 0, ',', '.') ?></span> aturan
+                                <?php if (count($rulesLvl) < $totalAturan): ?>
+                                    <span class="text-slate-500">(menampilkan <?= count($rulesLvl) ?> aturan representatif)</span>
+                                <?php endif; ?>
+                            </div>
+                            <div class="flex flex-wrap items-center gap-2 text-[11px]">
+                                <span class="px-2.5 py-0.5 rounded-full bg-teal-50 text-teal-700 border border-teal-200 font-bold">
+                                    Ya / Ya: <?= number_format($lolosBoth, 0, ',', '.') ?>
+                                </span>
+                                <span class="px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200 font-bold">
+                                    Ya / Tidak: <?= number_format($lolosSupp, 0, ',', '.') ?>
+                                </span>
+                                <span class="px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200 font-bold">
+                                    Tidak / Tidak: <?= number_format($tidakLolos, 0, ',', '.') ?>
+                                </span>
+                            </div>
+                        </div>
 
-                <!-- SUB-TAB: KOMBINASI 1 PRODUK -->
-                <div x-show="subTabKomb === 'k1'" class="overflow-x-auto max-h-[600px] overflow-y-auto">
-                    <table class="w-full text-xs text-left">
-                        <thead class="sticky top-0 bg-sky-50 text-slate-700 text-[11px] uppercase font-bold border-b border-sky-100 z-10">
-                            <tr>
-                                <th class="px-3 py-3 text-center w-12">Rank</th>
-                                <th class="px-4 py-3">Aturan (Kombinasi 1 Produk)</th>
-                                <th class="px-3 py-3 text-center">Support (IF/N)</th>
-                                <th class="px-3 py-3 text-center">Confidence</th>
-                                <th class="px-3 py-3 text-center">Support &times; Confidence</th>
-                                <th class="px-3 py-3 text-center">Memenuhi T. Support</th>
-                                <th class="px-3 py-3 text-center">Memenuhi T. Supp×Conf</th>
-                            </tr>
-                        </thead>
-                        <tbody class="divide-y divide-slate-100">
-                            <?php foreach ($kombinasi1 as $i => $row): ?>
-                                <tr data-search="<?= strtolower(esc($row['nama_produk'])) ?>"
-                                    x-show="searchTeknis === '' || $el.dataset.search.includes(searchTeknis.toLowerCase())"
-                                    class="hover:bg-sky-50/40">
-                                    <td class="px-3 py-2.5 text-center font-bold text-slate-400"><?= $i + 1 ?></td>
-                                    <td class="px-4 py-2.5 font-semibold text-slate-800"><?= esc($row['aturan']) ?></td>
-                                    <td class="px-3 py-2.5 text-center font-mono whitespace-nowrap">
-                                        <?= $row['jumlah_transaksi'] ?>/<?= $row['total_transaksi'] ?> = <strong><?= number_format($row['support'], 4, ',', '.') ?></strong>
-                                    </td>
-                                    <td class="px-3 py-2.5 text-center font-mono">1,0000</td>
-                                    <td class="px-3 py-2.5 text-center font-mono font-black text-[#0284C7]"><?= number_format($row['support_x_confidence'], 4, ',', '.') ?></td>
-                                    <td class="px-3 py-2.5 text-center">
-                                        <span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold <?= $row['memenuhi_support'] === 'Ya' ? 'bg-teal-50 text-teal-700 border border-teal-200' : 'bg-slate-100 text-slate-500' ?>">
-                                            <?= $row['memenuhi_support'] ?>
-                                        </span>
-                                    </td>
-                                    <td class="px-3 py-2.5 text-center">
-                                        <span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold <?= $row['memenuhi_sxc'] === 'Ya' ? 'bg-teal-50 text-teal-700 border border-teal-200' : 'bg-slate-100 text-slate-500' ?>">
-                                            <?= $row['memenuhi_sxc'] ?>
-                                        </span>
-                                    </td>
-                                </tr>
-                            <?php endforeach; ?>
-                        </tbody>
-                    </table>
-                </div>
-
-                <!-- SUB-TAB: KOMBINASI 3 PRODUK -->
-                <div x-show="subTabKomb === 'k3'" class="overflow-x-auto max-h-[600px] overflow-y-auto" style="display: none;">
-                    <table class="w-full text-xs text-left">
-                        <thead class="sticky top-0 bg-sky-50 text-slate-700 text-[11px] uppercase font-bold border-b border-sky-100 z-10">
-                            <tr>
-                                <th class="px-3 py-3 text-center w-12">Rank</th>
-                                <th class="px-4 py-3">Aturan (If Buy A And B Then Buy C)</th>
-                                <th class="px-3 py-3 text-center">Support (ABC/N)</th>
-                                <th class="px-3 py-3 text-center">Confidence (ABC/THEN)</th>
-                                <th class="px-3 py-3 text-center">Support &times; Confidence</th>
-                                <th class="px-3 py-3 text-center">Memenuhi T. Support</th>
-                                <th class="px-3 py-3 text-center">Memenuhi T. Supp×Conf</th>
-                            </tr>
-                        </thead>
-                        <tbody class="divide-y divide-slate-100">
-                            <?php foreach ($kombinasi3 as $i => $row): ?>
-                                <tr data-search="<?= strtolower(esc($row['aturan'])) ?>"
-                                    x-show="searchTeknis === '' || $el.dataset.search.includes(searchTeknis.toLowerCase())"
-                                    class="hover:bg-sky-50/40">
-                                    <td class="px-3 py-2.5 text-center font-bold text-slate-400"><?= $i + 1 ?></td>
-                                    <td class="px-4 py-2.5 font-semibold text-slate-800">
-                                        If Buy <span class="text-[#0284C7]"><?= esc($row['antecedent']) ?></span> Then Buy <span class="text-indigo-700"><?= esc($row['consequent']) ?></span>
-                                    </td>
-                                    <td class="px-3 py-2.5 text-center font-mono whitespace-nowrap">
-                                        <?= $row['jumlah_transaksi'] ?>/<?= $row['total_transaksi'] ?> = <strong><?= number_format($row['support'], 4, ',', '.') ?></strong>
-                                    </td>
-                                    <td class="px-3 py-2.5 text-center font-mono whitespace-nowrap">
-                                        <?= $row['jumlah_transaksi'] ?>/<?= $row['count_then'] ?> = <strong><?= number_format($row['confidence'], 4, ',', '.') ?></strong>
-                                    </td>
-                                    <td class="px-3 py-2.5 text-center font-mono font-black text-[#0284C7]"><?= number_format($row['support_x_confidence'], 4, ',', '.') ?></td>
-                                    <td class="px-3 py-2.5 text-center">
-                                        <span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold <?= $row['memenuhi_support'] === 'Ya' ? 'bg-teal-50 text-teal-700 border border-teal-200' : 'bg-slate-100 text-slate-500' ?>">
-                                            <?= $row['memenuhi_support'] ?>
-                                        </span>
-                                    </td>
-                                    <td class="px-3 py-2.5 text-center">
-                                        <span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold <?= $row['memenuhi_sxc'] === 'Ya' ? 'bg-teal-50 text-teal-700 border border-teal-200' : 'bg-slate-100 text-slate-500' ?>">
-                                            <?= $row['memenuhi_sxc'] ?>
-                                        </span>
-                                    </td>
-                                </tr>
-                            <?php endforeach; ?>
-                        </tbody>
-                    </table>
-                </div>
+                        <div class="overflow-x-auto max-h-[600px] overflow-y-auto">
+                            <table class="w-full text-xs text-left">
+                                <thead class="sticky top-0 bg-sky-50 text-slate-700 text-[11px] uppercase font-bold border-b border-sky-100 z-10">
+                                    <tr>
+                                        <th class="px-3 py-3 text-center w-12">Rank</th>
+                                        <th class="px-4 py-3">Aturan (Kombinasi <?= (int)$lvl ?> Produk)</th>
+                                        <th class="px-3 py-3 text-center">Support (IF/N)</th>
+                                        <th class="px-3 py-3 text-center">Confidence (IF/THEN)</th>
+                                        <th class="px-3 py-3 text-center">Support &times; Confidence</th>
+                                        <th class="px-3 py-3 text-center">Memenuhi T. Support</th>
+                                        <th class="px-3 py-3 text-center">Memenuhi T. Supp×Conf</th>
+                                    </tr>
+                                </thead>
+                                <tbody class="divide-y divide-slate-100">
+                                    <?php foreach ($rulesLvl as $i => $row): ?>
+                                        <tr data-search="<?= strtolower(esc(($row['aturan'] ?? '') . ' ' . ($row['nama_produk'] ?? ''))) ?>"
+                                            x-show="searchTeknis === '' || $el.dataset.search.includes(searchTeknis.toLowerCase())"
+                                            class="hover:bg-sky-50/40">
+                                            <td class="px-3 py-2.5 text-center font-bold text-slate-400"><?= $i + 1 ?></td>
+                                            <td class="px-4 py-2.5 font-semibold text-slate-800">
+                                                <?php if ((int)$lvl === 1): ?>
+                                                    <?= esc($row['aturan'] ?? '') ?>
+                                                <?php else: ?>
+                                                    If Buy <span class="text-[#0284C7]"><?= esc($row['antecedent'] ?? '') ?></span> Then Buy <span class="text-indigo-700"><?= esc($row['consequent'] ?? '') ?></span>
+                                                <?php endif; ?>
+                                            </td>
+                                            <td class="px-3 py-2.5 text-center font-mono whitespace-nowrap">
+                                                <?= (int)($row['jumlah_transaksi'] ?? 0) ?>/<?= (int)($row['total_transaksi'] ?? $totalTrx) ?> = <strong><?= number_format((float)($row['support'] ?? 0), 4, ',', '.') ?></strong>
+                                            </td>
+                                            <td class="px-3 py-2.5 text-center font-mono whitespace-nowrap">
+                                                <?php if ((int)$lvl === 1): ?>
+                                                    <?= (int)($row['jumlah_transaksi'] ?? 0) ?>/<?= (int)($row['jumlah_transaksi'] ?? 1) ?> = <strong>1,0000</strong>
+                                                <?php else: ?>
+                                                    <?= (int)($row['jumlah_transaksi'] ?? 0) ?>/<?= (int)($row['count_then'] ?? 1) ?> = <strong><?= number_format((float)($row['confidence'] ?? 0), 4, ',', '.') ?></strong>
+                                                <?php endif; ?>
+                                            </td>
+                                            <td class="px-3 py-2.5 text-center font-mono font-black text-[#0284C7]">
+                                                <?= number_format((float)($row['support_x_confidence'] ?? 0), 4, ',', '.') ?>
+                                            </td>
+                                            <td class="px-3 py-2.5 text-center">
+                                                <span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold <?= ($row['memenuhi_support'] ?? '') === 'Ya' ? 'bg-teal-50 text-teal-700 border border-teal-200' : 'bg-slate-100 text-slate-500' ?>">
+                                                    <?= esc($row['memenuhi_support'] ?? 'Tidak') ?>
+                                                </span>
+                                            </td>
+                                            <td class="px-3 py-2.5 text-center">
+                                                <span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold <?= ($row['memenuhi_sxc'] ?? '') === 'Ya' ? 'bg-teal-50 text-teal-700 border border-teal-200' : 'bg-slate-100 text-slate-500' ?>">
+                                                    <?= esc($row['memenuhi_sxc'] ?? 'Tidak') ?>
+                                                </span>
+                                            </td>
+                                        </tr>
+                                    <?php endforeach; ?>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                <?php endforeach; ?>
 
             </div>
         </div>

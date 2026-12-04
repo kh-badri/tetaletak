@@ -37,6 +37,11 @@ class AprioriService
                 'kombinasi_1'                  => [],
                 'kombinasi_2'                  => [],
                 'kombinasi_3'                  => [],
+                'kombinasi_4'                  => [],
+                'kombinasi_levels'             => [],
+                'max_basket_size'              => 0,
+                'max_kombinasi_terbentuk'      => 0,
+                'max_kombinasi_lolos'          => 0,
                 'rules'                        => [],
                 'rekomendasi_tataletak'        => [],
                 'kesimpulan_excel'             => []
@@ -93,192 +98,86 @@ class AprioriService
             return $b['support'] <=> $a['support'];
         });
 
+        $k1LolosBoth = 0;
+        $k1LolosSupp = 0;
+        $k1Tidak     = 0;
+        foreach ($kombinasi1 as $r1) {
+            if ($r1['lolos']) {
+                $k1LolosBoth++;
+            } elseif ($r1['memenuhi_support'] === 'Ya') {
+                $k1LolosSupp++;
+            } else {
+                $k1Tidak++;
+            }
+        }
+
+        $kombinasiLevels = [
+            1 => [
+                'level'        => 1,
+                'total_aturan' => count($kombinasi1),
+                'lolos_both'   => $k1LolosBoth,
+                'lolos_supp'   => $k1LolosSupp,
+                'tidak_lolos'  => $k1Tidak,
+                'rules'        => $kombinasi1,
+            ]
+        ];
+
         // ---------------------------------------------------------------------
-        // 3. KOMBINASI 2 PRODUK (If Buy A Then Buy B)
+        // 3. KOMBINASI 2 S.D. 10 PRODUK (SERAGAM)
         // Rumus Excel:
-        // - Support = count(A & B) / N
-        // - Confidence = count(A & B) / count(THEN)
+        // - Support = count(IF & THEN) / N
+        // - Confidence = count(IF & THEN) / count(THEN)
         // - Support x Confidence = Support * Confidence
         // ---------------------------------------------------------------------
-        $pairCounts = [];
+        $maxBasketSize = 0;
         foreach ($this->transactions as $trx) {
-            $items = array_values($trx);
-            $len = count($items);
-            if ($len < 2) continue;
-            sort($items);
-            for ($i = 0; $i < $len; $i++) {
-                for ($j = $i + 1; $j < $len; $j++) {
-                    $key = $items[$i] . '|' . $items[$j];
-                    $pairCounts[$key] = ($pairCounts[$key] ?? 0) + 1;
-                }
-            }
+            $maxBasketSize = max($maxBasketSize, count($trx));
         }
+        $maxLevel = min(12, $maxBasketSize);
 
-        $kombinasi2 = [];
-        $rulesLolos = [];
-        foreach ($pairCounts as $key => $cntAB) {
-            [$idA, $idB] = explode('|', $key);
-            $namaA = $this->itemNames[$idA] ?? (string) $idA;
-            $namaB = $this->itemNames[$idB] ?? (string) $idB;
-            $katA  = $this->itemCategories[$idA] ?? 'Sembako';
-            $katB  = $this->itemCategories[$idB] ?? 'Sembako';
+        $kombinasi2All = [];
+        $rulesLolos    = [];
 
-            $cntA = max(1, $itemCounts[$idA] ?? 1);
-            $cntB = max(1, $itemCounts[$idB] ?? 1);
-            $supp = $cntAB / $N;
+        for ($k = 2; $k <= $maxLevel; $k++) {
+            $levelData = $this->_buildLevelRules(
+                $k,
+                $itemCounts,
+                $N,
+                $thresholdSupport,
+                $thresholdSupportConfidence
+            );
 
-            // A -> B (Confidence = count(A&B) / count(B), sesuai rumus Excel)
-            $confAB = $cntAB / $cntB;
-            $sxcAB  = $supp * $confAB;
-            $lolosSuppAB = ($supp >= $thresholdSupport);
-            $lolosSxcAB  = ($sxcAB >= $thresholdSupportConfidence);
-
-            $ruleAB = [
-                'id_a'                 => $idA,
-                'id_b'                 => $idB,
-                'antecedent'           => $namaA,
-                'consequent'           => $namaB,
-                'kategori_a'           => $katA,
-                'kategori_b'           => $katB,
-                'aturan'               => "If Buy {$namaA} Then Buy {$namaB}",
-                'jumlah_transaksi'     => $cntAB,
-                'total_transaksi'      => $N,
-                'count_if'             => $cntA,
-                'count_then'           => $cntB,
-                'support'              => round($supp, 4),
-                'confidence'           => round($confAB, 4),
-                'support_x_confidence' => round($sxcAB, 4),
-                'memenuhi_support'     => $lolosSuppAB ? 'Ya' : 'Tidak',
-                'memenuhi_sxc'         => $lolosSxcAB ? 'Ya' : 'Tidak',
-                'lolos'                => ($lolosSuppAB && $lolosSxcAB)
-            ];
-            $kombinasi2[] = $ruleAB;
-            if ($ruleAB['lolos']) {
-                $rulesLolos[] = $ruleAB;
-            }
-
-            // B -> A (Confidence = count(A&B) / count(A), sesuai rumus Excel)
-            $confBA = $cntAB / $cntA;
-            $sxcBA  = $supp * $confBA;
-            $lolosSuppBA = ($supp >= $thresholdSupport);
-            $lolosSxcBA  = ($sxcBA >= $thresholdSupportConfidence);
-
-            $ruleBA = [
-                'id_a'                 => $idB,
-                'id_b'                 => $idA,
-                'antecedent'           => $namaB,
-                'consequent'           => $namaA,
-                'kategori_a'           => $katB,
-                'kategori_b'           => $katA,
-                'aturan'               => "If Buy {$namaB} Then Buy {$namaA}",
-                'jumlah_transaksi'     => $cntAB,
-                'total_transaksi'      => $N,
-                'count_if'             => $cntB,
-                'count_then'           => $cntA,
-                'support'              => round($supp, 4),
-                'confidence'           => round($confBA, 4),
-                'support_x_confidence' => round($sxcBA, 4),
-                'memenuhi_support'     => $lolosSuppBA ? 'Ya' : 'Tidak',
-                'memenuhi_sxc'         => $lolosSxcBA ? 'Ya' : 'Tidak',
-                'lolos'                => ($lolosSuppBA && $lolosSxcBA)
-            ];
-            $kombinasi2[] = $ruleBA;
-            if ($ruleBA['lolos']) {
-                $rulesLolos[] = $ruleBA;
-            }
-        }
-
-        // Urutkan Kombinasi 2 berdasarkan Support x Confidence terbesar (Ranking Excel)
-        $sortBySxC = function ($a, $b) {
-            if ($b['support_x_confidence'] !== $a['support_x_confidence']) {
-                return $b['support_x_confidence'] <=> $a['support_x_confidence'];
-            }
-            if ($b['support'] !== $a['support']) {
-                return $b['support'] <=> $a['support'];
-            }
-            return $b['jumlah_transaksi'] <=> $a['jumlah_transaksi'];
-        };
-        usort($kombinasi2, $sortBySxC);
-        usort($rulesLolos, $sortBySxC);
-
-        // ---------------------------------------------------------------------
-        // 4. KOMBINASI 3 PRODUK (If Buy A And Buy B Then Buy C)
-        // ---------------------------------------------------------------------
-        $tripleCounts = [];
-        foreach ($this->transactions as $trx) {
-            $items = array_values($trx);
-            $len = count($items);
-            if ($len < 3) continue;
-            sort($items);
-            for ($i = 0; $i < $len; $i++) {
-                for ($j = $i + 1; $j < $len; $j++) {
-                    for ($k = $j + 1; $k < $len; $k++) {
-                        $key = $items[$i] . '|' . $items[$j] . '|' . $items[$k];
-                        $tripleCounts[$key] = ($tripleCounts[$key] ?? 0) + 1;
-                    }
-                }
-            }
-        }
-
-        // Ambil 3-itemset teratas saja agar ringan
-        arsort($tripleCounts);
-        $topTripleCounts = array_slice($tripleCounts, 0, 25, true);
-
-        $kombinasi3 = [];
-        foreach ($topTripleCounts as $key => $cntABC) {
-            [$id1, $id2, $id3] = explode('|', $key);
-            $n1 = $this->itemNames[$id1] ?? (string) $id1;
-            $n2 = $this->itemNames[$id2] ?? (string) $id2;
-            $n3 = $this->itemNames[$id3] ?? (string) $id3;
-            $supp = $cntABC / $N;
-
-            $perms = [
-                [$n1 . ' & ' . $n2, $n3, max(1, $itemCounts[$id3] ?? 1)],
-                [$n1 . ' & ' . $n3, $n2, max(1, $itemCounts[$id2] ?? 1)],
-                [$n2 . ' & ' . $n3, $n1, max(1, $itemCounts[$id1] ?? 1)],
+            $kombinasiLevels[$k] = [
+                'level'        => $k,
+                'total_aturan' => $levelData['total_aturan'],
+                'lolos_both'   => $levelData['lolos_both'],
+                'lolos_supp'   => $levelData['lolos_supp'],
+                'tidak_lolos'  => $levelData['tidak_lolos'],
+                'rules'        => $levelData['rules'],
             ];
 
-            foreach ($perms as [$ifStr, $thenStr, $cntThen]) {
-                $conf = $cntABC / $cntThen;
-                $sxc  = $supp * $conf;
-                $lolosSupp = ($supp >= $thresholdSupport);
-                $lolosSxc  = ($sxc >= $thresholdSupportConfidence);
-
-                $kombinasi3[] = [
-                    'antecedent'           => $ifStr,
-                    'consequent'           => $thenStr,
-                    'aturan'               => "If Buy {$ifStr} Then Buy {$thenStr}",
-                    'jumlah_transaksi'     => $cntABC,
-                    'total_transaksi'      => $N,
-                    'count_then'           => $cntThen,
-                    'support'              => round($supp, 4),
-                    'confidence'           => round($conf, 4),
-                    'support_x_confidence' => round($sxc, 4),
-                    'memenuhi_support'     => $lolosSupp ? 'Ya' : 'Tidak',
-                    'memenuhi_sxc'         => $lolosSxc ? 'Ya' : 'Tidak',
-                    'lolos'                => ($lolosSupp && $lolosSxc)
-                ];
+            if ($k === 2) {
+                $kombinasi2All = $levelData['all_rules_for_rec'] ?? $levelData['rules'];
+                $rulesLolos    = $levelData['lolos_rules_for_rec'] ?? [];
             }
         }
-        usort($kombinasi3, $sortBySxC);
-        $kombinasi3 = array_slice($kombinasi3, 0, 30);
 
         // ---------------------------------------------------------------------
-        // 5. REKOMENDASI TATA LETAK (SEDERHANA & SESUAI KESIMPULAN EXCEL)
+        // 4. REKOMENDASI TATA LETAK (SEDERHANA & SESUAI KESIMPULAN EXCEL)
         // ---------------------------------------------------------------------
         $isFallback = empty($rulesLolos);
-        $sumberRek  = $isFallback ? array_slice($kombinasi2, 0, 15) : array_slice($rulesLolos, 0, 15);
+        $sumberRek  = $isFallback ? array_slice($kombinasi2All, 0, 15) : array_slice($rulesLolos, 0, 15);
         $rekomendasiTataLetak = $this->_generateRecommendations($sumberRek);
 
         // Kesimpulan Excel: Support Terbesar & Support x Confidence Terbesar
         $top1Supp  = $kombinasi1[0] ?? null;
-        $top2Supp  = $kombinasi2[0] ?? null;
-        if (!empty($kombinasi2)) {
-            $sortedBySupp = $kombinasi2;
+        $top2Supp  = $kombinasi2All[0] ?? null;
+        if (!empty($kombinasi2All)) {
+            $sortedBySupp = $kombinasi2All;
             usort($sortedBySupp, fn($a, $b) => $b['support'] <=> $a['support']);
             $top2Supp = $sortedBySupp[0];
         }
-        $top2SxC = $kombinasi2[0] ?? null;
+        $top2SxC = $kombinasi2All[0] ?? null;
 
         $kesimpulanExcel = [
             'support_1_produk' => $top1Supp ? [
@@ -300,21 +199,311 @@ class AprioriService
             ] : null,
         ];
 
+        $maxKombinasiTerbentuk = 0;
+        $maxKombinasiLolos     = 0;
+        foreach ($kombinasiLevels as $lvl => $lvlInfo) {
+            if (($lvlInfo['total_aturan'] ?? 0) > 0) {
+                $maxKombinasiTerbentuk = max($maxKombinasiTerbentuk, (int) $lvl);
+            }
+            if (($lvlInfo['lolos_both'] ?? 0) > 0) {
+                $maxKombinasiLolos = max($maxKombinasiLolos, (int) $lvl);
+            }
+        }
+
         return [
             'status'                       => 'success',
             'total_transaksi'              => $N,
             'total_produk'                 => count($itemCounts),
+            'max_basket_size'              => $maxBasketSize,
+            'max_kombinasi_terbentuk'      => $maxKombinasiTerbentuk,
+            'max_kombinasi_lolos'          => $maxKombinasiLolos,
             'threshold_support'            => $thresholdSupport,
             'threshold_support_confidence' => $thresholdSupportConfidence,
             'is_fallback_ranking'          => $isFallback,
             'total_lolos'                  => count($rulesLolos),
             'kombinasi_1'                  => $kombinasi1,
-            'kombinasi_2'                  => array_slice($kombinasi2, 0, 150),
-            'kombinasi_3'                  => $kombinasi3,
+            'kombinasi_2'                  => $kombinasiLevels[2]['rules'] ?? [],
+            'kombinasi_3'                  => $kombinasiLevels[3]['rules'] ?? [],
+            'kombinasi_4'                  => $kombinasiLevels[4]['rules'] ?? [],
+            'kombinasi_levels'             => $kombinasiLevels,
             'rules'                        => $rulesLolos,
             'rekomendasi_tataletak'        => $rekomendasiTataLetak,
             'kesimpulan_excel'             => $kesimpulanExcel,
         ];
+    }
+
+    /**
+     * Ringkasan deteksi kombinasi 1..N produk pada dataset aktif (sesuai perhitungan Excel).
+     */
+    public function summarizeDataset(float $thresholdSupport = 0.2, float $thresholdSupportConfidence = 0.5): array
+    {
+        $res = $this->run($thresholdSupport, $thresholdSupportConfidence);
+        if (($res['status'] ?? 'error') !== 'success') {
+            return [
+                'status'                       => 'empty',
+                'total_transaksi'              => 0,
+                'total_produk_unik'            => 0,
+                'max_basket_size'              => 0,
+                'max_kombinasi_terbentuk'      => 0,
+                'max_kombinasi_lolos'          => 0,
+                'threshold_support'            => $thresholdSupport,
+                'threshold_support_confidence' => $thresholdSupportConfidence,
+                'total_aturan_semua'           => 0,
+                'total_lolos_semua'            => 0,
+                'levels'                       => [],
+            ];
+        }
+
+        $levelsSummary = [];
+        $totalAturanSemua = 0;
+        $totalLolosSemua = 0;
+
+        foreach (($res['kombinasi_levels'] ?? []) as $lvl => $lvlData) {
+            $rules = $lvlData['rules'] ?? [];
+            $top = $rules[0] ?? null;
+            $totalAturan = (int) ($lvlData['total_aturan'] ?? 0);
+            $lolosBoth   = (int) ($lvlData['lolos_both'] ?? 0);
+
+            $totalAturanSemua += $totalAturan;
+            $totalLolosSemua  += $lolosBoth;
+
+            $levelsSummary[(int) $lvl] = [
+                'level'        => (int) $lvl,
+                'total_aturan' => $totalAturan,
+                'lolos_both'   => $lolosBoth,
+                'lolos_supp'   => (int) ($lvlData['lolos_supp'] ?? 0),
+                'tidak_lolos'  => (int) ($lvlData['tidak_lolos'] ?? 0),
+                'top_rule'     => $top ? [
+                    'aturan'               => $top['aturan'] ?? '',
+                    'support'              => (float) ($top['support'] ?? 0),
+                    'confidence'           => (float) ($top['confidence'] ?? 0),
+                    'support_x_confidence' => (float) ($top['support_x_confidence'] ?? 0),
+                    'lolos'                => (bool) ($top['lolos'] ?? false),
+                ] : null,
+            ];
+        }
+
+        return [
+            'status'                       => 'success',
+            'total_transaksi'              => (int) ($res['total_transaksi'] ?? 0),
+            'total_produk_unik'            => (int) ($res['total_produk'] ?? 0),
+            'max_basket_size'              => (int) ($res['max_basket_size'] ?? 0),
+            'max_kombinasi_terbentuk'      => (int) ($res['max_kombinasi_terbentuk'] ?? 0),
+            'max_kombinasi_lolos'          => (int) ($res['max_kombinasi_lolos'] ?? 0),
+            'threshold_support'            => $thresholdSupport,
+            'threshold_support_confidence' => $thresholdSupportConfidence,
+            'total_aturan_semua'           => $totalAturanSemua,
+            'total_lolos_semua'            => $totalLolosSemua,
+            'levels'                       => $levelsSummary,
+        ];
+    }
+
+    /**
+     * Menghitung dan menyusun aturan kombinasi ke-k (k >= 2) secara seragam.
+     */
+    private function _buildLevelRules(
+        int $k,
+        array $itemCounts,
+        int $N,
+        float $thresholdSupport,
+        float $thresholdSupportConfidence
+    ): array {
+        $levelCounts = [];
+        foreach ($this->transactions as $trx) {
+            $items = array_values($trx);
+            $len   = count($items);
+            if ($len < $k) {
+                continue;
+            }
+            sort($items);
+            // Lindungi batas kombinatorial jika terdapat keranjang > 12 item unik
+            if ($len > 12) {
+                usort($items, fn($a, $b) => ($itemCounts[$b] ?? 0) <=> ($itemCounts[$a] ?? 0));
+                $items = array_slice($items, 0, 12);
+                sort($items);
+            }
+            $this->_collectCombinations($items, $k, 0, [], $levelCounts);
+        }
+
+        // Saring itemset yang muncul minimal 2 kali agar kombinatorial tetap efisien
+        $frequentItemsets = array_filter($levelCounts, fn($cnt) => $cnt >= 2);
+        if (empty($frequentItemsets) && !empty($levelCounts)) {
+            $frequentItemsets = $levelCounts;
+        }
+
+        $sortTuples = function ($a, $b) {
+            if ($b[0] !== $a[0]) {
+                return $b[0] <=> $a[0];
+            }
+            if ($b[1] !== $a[1]) {
+                return $b[1] <=> $a[1];
+            }
+            return $b[2] <=> $a[2];
+        };
+
+        $bucketYY = [];
+        $bucketYT = [];
+        $bucketTT = [];
+        $allTuples = [];
+
+        $totalAturan   = 0;
+        $lolosBothCnt  = 0;
+        $lolosSuppOnly = 0;
+        $tidakLolosCnt = 0;
+
+        foreach ($frequentItemsets as $key => $cnt) {
+            $idList = explode('|', $key);
+            $supp   = $cnt / $N;
+            $lolosSupp = ($supp >= $thresholdSupport);
+
+            for ($idx = 0; $idx < $k; $idx++) {
+                $conId   = $idList[$idx];
+                $cntThen = max(1, $itemCounts[$conId] ?? 1);
+                $conf    = $cnt / $cntThen;
+                $sxc     = $supp * $conf;
+                $lolosSxc = ($sxc >= $thresholdSupportConfidence);
+
+                $totalAturan++;
+                $tuple = [
+                    round($sxc, 6),  // 0: sxc
+                    round($supp, 6), // 1: supp
+                    $cnt,            // 2: cnt
+                    round($conf, 6), // 3: conf
+                    $cntThen,        // 4: count_then
+                    $lolosSupp,      // 5: lolSupp
+                    $lolosSxc,       // 6: lolSxc
+                    $idList,         // 7: item ids
+                    $idx             // 8: consequent idx
+                ];
+
+                if ($lolosSupp && $lolosSxc) {
+                    $lolosBothCnt++;
+                    $bucketYY[] = $tuple;
+                } elseif ($lolosSupp) {
+                    $lolosSuppOnly++;
+                    $bucketYT[] = $tuple;
+                } else {
+                    $tidakLolosCnt++;
+                    $bucketTT[] = $tuple;
+                }
+
+                if ($k === 2 || $totalAturan <= 80) {
+                    $allTuples[] = $tuple;
+                }
+            }
+        }
+
+        usort($bucketYY, $sortTuples);
+        usort($bucketYT, $sortTuples);
+        usort($bucketTT, $sortTuples);
+
+        $hydrate = function (array $tuple) use ($k, $N, $itemCounts): array {
+            [$sxc, $supp, $cnt, $conf, $cntThen, $lolosSupp, $lolosSxc, $idList, $conIdx] = $tuple;
+            $conId    = $idList[$conIdx];
+            $conName  = $this->itemNames[$conId] ?? (string) $conId;
+            $antNames = [];
+            $antIds   = [];
+            for ($j = 0; $j < $k; $j++) {
+                if ($j === $conIdx) {
+                    continue;
+                }
+                $aid = $idList[$j];
+                $antIds[]   = $aid;
+                $antNames[] = $this->itemNames[$aid] ?? (string) $aid;
+            }
+            $antStr = implode(' And Buy ', $antNames);
+
+            $row = [
+                'antecedent'           => $antStr,
+                'consequent'           => $conName,
+                'aturan'               => "If Buy {$antStr} Then Buy {$conName}",
+                'jumlah_transaksi'     => $cnt,
+                'total_transaksi'      => $N,
+                'count_then'           => $cntThen,
+                'support'              => round($supp, 4),
+                'confidence'           => round($conf, 4),
+                'support_x_confidence' => round($sxc, 4),
+                'memenuhi_support'     => $lolosSupp ? 'Ya' : 'Tidak',
+                'memenuhi_sxc'         => $lolosSxc ? 'Ya' : 'Tidak',
+                'lolos'                => ($lolosSupp && $lolosSxc),
+            ];
+
+            if ($k === 2) {
+                $idA = $antIds[0];
+                $row['id_a']       = $idA;
+                $row['id_b']       = $conId;
+                $row['kategori_a'] = $this->itemCategories[$idA] ?? 'Sembako';
+                $row['kategori_b'] = $this->itemCategories[$conId] ?? 'Sembako';
+                $row['count_if']   = max(1, $itemCounts[$idA] ?? 1);
+            }
+
+            return $row;
+        };
+
+        // Jika jumlah aturan <= 80, tampilkan seluruhnya; jika lebih banyak, ambil sampel berstrata 60 aturan representatif
+        if ($totalAturan <= 80) {
+            $merged = array_merge($bucketYY, $bucketYT, $bucketTT);
+            usort($merged, $sortTuples);
+            $displayRules = array_map($hydrate, $merged);
+        } else {
+            $takeYY = array_slice($bucketYY, 0, 25);
+            $takeYT = array_slice($bucketYT, 0, 20);
+            $takeTT = array_slice($bucketTT, 0, 15);
+            $picked = array_merge($takeYY, $takeYT, $takeTT);
+
+            // Lengkapi hingga 60 bila ada kategori yang kurang dari kuota
+            $limit = 60;
+            if (count($picked) < $limit) {
+                $remYY = array_slice($bucketYY, count($takeYY), $limit - count($picked));
+                $picked = array_merge($picked, $remYY);
+            }
+            if (count($picked) < $limit) {
+                $remYT = array_slice($bucketYT, count($takeYT), $limit - count($picked));
+                $picked = array_merge($picked, $remYT);
+            }
+            if (count($picked) < $limit) {
+                $remTT = array_slice($bucketTT, count($takeTT), $limit - count($picked));
+                $picked = array_merge($picked, $remTT);
+            }
+
+            usort($picked, $sortTuples);
+            $displayRules = array_map($hydrate, $picked);
+        }
+
+        $result = [
+            'total_aturan' => $totalAturan,
+            'lolos_both'   => $lolosBothCnt,
+            'lolos_supp'   => $lolosSuppOnly,
+            'tidak_lolos'  => $tidakLolosCnt,
+            'rules'        => $displayRules,
+        ];
+
+        if ($k === 2) {
+            usort($allTuples, $sortTuples);
+            $result['all_rules_for_rec']   = array_map($hydrate, array_slice($allTuples, 0, 150));
+            $result['lolos_rules_for_rec'] = array_map($hydrate, $bucketYY);
+        }
+
+        return $result;
+    }
+
+    /**
+     * Pembangkit kombinasi k item secara rekursif.
+     */
+    private function _collectCombinations(array $items, int $k, int $start, array $current, array &$counts): void
+    {
+        $need = $k - count($current);
+        if ($need === 0) {
+            $key = implode('|', $current);
+            $counts[$key] = ($counts[$key] ?? 0) + 1;
+            return;
+        }
+        $limit = count($items) - $need;
+        for ($i = $start; $i <= $limit; $i++) {
+            $current[] = $items[$i];
+            $this->_collectCombinations($items, $k, $i + 1, $current, $counts);
+            array_pop($current);
+        }
     }
 
     /**

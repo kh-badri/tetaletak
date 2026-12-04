@@ -112,6 +112,8 @@ class Rekomendasi extends BaseController
                     'kombinasi_1'         => $hasilTerakhir['kombinasi_1'] ?? [],
                     'kombinasi_2'         => $hasilTerakhir['kombinasi_2'] ?? [],
                     'kombinasi_3'         => $hasilTerakhir['kombinasi_3'] ?? [],
+                    'kombinasi_4'         => $hasilTerakhir['kombinasi_4'] ?? [],
+                    'kombinasi_levels'    => $hasilTerakhir['kombinasi_levels'] ?? [],
                     'rules'               => $hasilTerakhir['rules'] ?? [],
                     'kesimpulan_excel'    => $hasilTerakhir['kesimpulan_excel'] ?? [],
                 ]),

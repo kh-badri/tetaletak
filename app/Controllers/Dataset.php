@@ -3,6 +3,7 @@
 namespace App\Controllers;
 
 use App\Controllers\BaseController;
+use App\Libraries\AprioriService;
 use App\Models\DatasetModel;
 use App\Models\ProdukModel;
 
@@ -42,6 +43,7 @@ class Dataset extends BaseController
         sort($kategoriList);
 
         $activeTab = $this->request->getGet('tab') ?? 'produk';
+        $kombinasiSummary = $this->_getCombinationSummary();
 
         $data = [
             'title'               => 'Dataset Sembako & Master 60 Produk | Apriori',
@@ -52,6 +54,7 @@ class Dataset extends BaseController
             'totalTrx'            => $trxCountRow['total_trx'] ?? 0,
             'totalProdukDibeli'   => $trxCountRow['total_produk_dibeli'] ?? 0,
             'totalMasterProduk'   => $totalMasterProduk,
+            'kombinasiSummary'    => $kombinasiSummary,
             'active_menu'         => 'dataset',
             'active_tab'          => $activeTab
         ];
@@ -177,6 +180,8 @@ class Dataset extends BaseController
             'total_harga'         => $total,
         ]);
 
+        session()->remove('dataset_kombinasi_cache');
+
         return redirect()->to('/dataset?tab=transaksi')->with('success', 'Data item transaksi berhasil ditambahkan!');
     }
 
@@ -292,7 +297,28 @@ class Dataset extends BaseController
 
         fclose($handle);
 
-        return redirect()->to('/dataset?tab=transaksi')->with('success', "Import massal CSV selesai! {$totalInserted} baris data transaksi sembako berhasil diimpor.");
+        session()->remove('dataset_kombinasi_cache');
+
+        if ($totalInserted === 0) {
+            return redirect()->to('/dataset?tab=transaksi')->with('error', 'Tidak ada baris transaksi valid yang dapat diimpor dari file CSV.');
+        }
+
+        $summary = $this->_getCombinationSummary(true);
+        session()->setFlashdata('import_detected', true);
+
+        $msg = "Import massal CSV selesai! {$totalInserted} baris data transaksi berhasil diimpor.";
+        if ($summary && ($summary['status'] ?? '') === 'success') {
+            $maxTerbentuk = (int) ($summary['max_kombinasi_terbentuk'] ?? 0);
+            $maxLolos     = (int) ($summary['max_kombinasi_lolos'] ?? 0);
+            $msg .= " Terdeteksi {$maxTerbentuk} tingkat kombinasi (1 s.d. {$maxTerbentuk} Produk)";
+            if ($maxLolos > 0) {
+                $msg .= " dan memenuhi threshold hingga Kombinasi {$maxLolos} Produk.";
+            } else {
+                $msg .= " (belum ada kombinasi yang lolos kedua threshold 0,2 & 0,5).";
+            }
+        }
+
+        return redirect()->to('/dataset?tab=transaksi')->with('success', $msg);
     }
 
     /**
@@ -307,6 +333,7 @@ class Dataset extends BaseController
             }
 
             $this->datasetModel->emptyTable();
+            session()->remove('dataset_kombinasi_cache');
             return redirect()->to('/dataset?tab=transaksi')->with('success', "Semua data transaksi ({$countBefore} baris) berhasil dihapus.");
         } catch (\Exception $e) {
             log_message('error', 'Error hapusSemua: ' . $e->getMessage());
@@ -326,6 +353,7 @@ class Dataset extends BaseController
         $row = $this->datasetModel->find($id);
         if ($row) {
             $this->datasetModel->delete($id);
+            session()->remove('dataset_kombinasi_cache');
             return redirect()->to('/dataset?tab=transaksi')->with('success', 'Data item transaksi berhasil dihapus.');
         }
 
@@ -375,5 +403,50 @@ class Dataset extends BaseController
 
         fclose($file);
         exit;
+    }
+
+    /**
+     * Mendeteksi dan menghitung ringkasan kombinasi 1..N produk pada dataset aktif
+     * sesuai rumus 2 parameter Excel (Threshold Support 0,2 & Support x Confidence 0,5).
+     */
+    private function _getCombinationSummary(bool $forceRefresh = false): ?array
+    {
+        try {
+            $db = \Config\Database::connect();
+            $fpRow = $db->query(
+                "SELECT COUNT(*) AS cnt, COUNT(DISTINCT no_transaksi) AS trx_cnt, COALESCE(MAX(id), 0) AS max_id, COALESCE(SUM(jumlah_terjual_unit), 0) AS sum_qty FROM dataset_produk"
+            )->getRowArray();
+
+            $cnt = (int) ($fpRow['cnt'] ?? 0);
+            if ($cnt === 0) {
+                session()->remove('dataset_kombinasi_cache');
+                return null;
+            }
+
+            $fp = implode('|', [
+                $cnt,
+                (int) ($fpRow['trx_cnt'] ?? 0),
+                (int) ($fpRow['max_id'] ?? 0),
+                (int) ($fpRow['sum_qty'] ?? 0),
+            ]);
+
+            $cached = session()->get('dataset_kombinasi_cache');
+            if (!$forceRefresh && is_array($cached) && ($cached['fp'] ?? '') === $fp && !empty($cached['summary'])) {
+                return $cached['summary'];
+            }
+
+            $apriori = new AprioriService();
+            $summary = $apriori->summarizeDataset(0.2, 0.5);
+
+            session()->set('dataset_kombinasi_cache', [
+                'fp'      => $fp,
+                'summary' => $summary,
+            ]);
+
+            return $summary;
+        } catch (\Throwable $e) {
+            log_message('error', 'Gagal mendeteksi kombinasi dataset: ' . $e->getMessage());
+            return null;
+        }
     }
 }
