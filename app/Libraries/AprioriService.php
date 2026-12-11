@@ -133,7 +133,7 @@ class AprioriService
         foreach ($this->transactions as $trx) {
             $maxBasketSize = max($maxBasketSize, count($trx));
         }
-        $maxLevel = min(12, $maxBasketSize);
+        $maxLevel = min(20, $maxBasketSize);
 
         $kombinasi2All = [];
         $rulesLolos    = [];
@@ -282,8 +282,8 @@ class AprioriService
             'contoh_kombinasi' => $top1Id !== null ? ($this->itemNames[$top1Id] ?? (string) $top1Id) : '-',
         ];
 
-        // Kombinasi 2..N produk
-        $maxLevel = min(12, $maxBasketSize);
+        // Kombinasi 2..N produk (hingga 20 kombinasi)
+        $maxLevel = min(20, $maxBasketSize);
         $maxKombinasiTerbentuk = 1;
 
         for ($k = 2; $k <= $maxLevel; $k++) {
@@ -330,34 +330,151 @@ class AprioriService
     }
 
     /**
-     * Menghitung itemset kombinasi ke-k (muncul minimal 2 transaksi) secara seragam.
+     * Menghitung itemset kombinasi ke-k (muncul minimal 2 transaksi) secara efisien hingga k=20.
      */
     private function _countLevelItemsets(int $k, array $itemCounts): array
     {
-        $levelCounts = [];
+        // Kelompokkan keranjang transaksi yang identik untuk mempercepat perhitungan kombinatorial
+        $templates = [];
         foreach ($this->transactions as $trx) {
             $items = array_values($trx);
-            $len   = count($items);
-            if ($len < $k) {
+            if (count($items) < $k) {
                 continue;
             }
             sort($items);
-            // Lindungi batas kombinatorial jika terdapat keranjang > 12 item unik
-            if ($len > 12) {
-                usort($items, fn($a, $b) => ($itemCounts[$b] ?? 0) <=> ($itemCounts[$a] ?? 0));
-                $items = array_slice($items, 0, 12);
-                sort($items);
+            $sig = implode('|', $items);
+            if (!isset($templates[$sig])) {
+                $templates[$sig] = [
+                    'items' => $items,
+                    'set'   => array_flip($items),
+                    'freq'  => 0,
+                ];
             }
-            $this->_collectCombinations($items, $k, 0, [], $levelCounts);
+            $templates[$sig]['freq']++;
         }
 
-        // Saring itemset yang muncul minimal 2 kali agar kombinatorial tetap efisien
+        if (empty($templates)) {
+            return [];
+        }
+
+        uasort($templates, fn($a, $b) => $b['freq'] <=> $a['freq']);
+
+        // Kumpulkan kandidat kombinasi secara penuh (jika kecil) atau berbatas deterministik (jika C(n,k) besar)
+        $candidateMap = [];
+        if ($k <= 4) {
+            $topGlobal = array_slice(array_keys($itemCounts), 0, 6);
+            if (count($topGlobal) >= $k) {
+                sort($topGlobal);
+                $this->_collectCombinationsBounded($topGlobal, $k, 0, [], $candidateMap, 50);
+            }
+        }
+
+        foreach ($templates as $tpl) {
+            $items = $tpl['items'];
+            $len   = count($items);
+            if ($tpl['freq'] < 2 && count($candidateMap) >= 150) {
+                continue;
+            }
+
+            $combEst = $this->_nCr($len, $k);
+            if ($combEst <= 300) {
+                $subMap = [];
+                $this->_collectCombinationsBounded($items, $k, 0, [], $subMap, 300);
+                foreach ($subMap as $ck => $arr) {
+                    $candidateMap[$ck] = $arr;
+                }
+            } else {
+                $subMap = [];
+                $this->_collectCombinationsBounded($items, $k, 0, [], $subMap, 30);
+                $revItems = array_reverse($items);
+                $revMap = [];
+                $this->_collectCombinationsBounded($revItems, $k, 0, [], $revMap, 15);
+                foreach ($subMap as $ck => $arr) {
+                    $candidateMap[$ck] = $arr;
+                }
+                foreach ($revMap as $arr) {
+                    sort($arr);
+                    $candidateMap[implode('|', $arr)] = $arr;
+                }
+            }
+        }
+
+        // Hitung frekuensi akurat tiap kandidat terhadap seluruh 200 transaksi
+        $levelCounts = [];
+        foreach ($candidateMap as $key => $combItems) {
+            $cnt = 0;
+            foreach ($templates as $tpl) {
+                if (count($tpl['items']) < $k) {
+                    continue;
+                }
+                $ok = true;
+                foreach ($combItems as $it) {
+                    if (!isset($tpl['set'][$it])) {
+                        $ok = false;
+                        break;
+                    }
+                }
+                if ($ok) {
+                    $cnt += $tpl['freq'];
+                }
+            }
+            if ($cnt > 0) {
+                $levelCounts[$key] = $cnt;
+            }
+        }
+
+        // Saring itemset yang muncul minimal 2 kali
         $frequentItemsets = array_filter($levelCounts, fn($cnt) => $cnt >= 2);
         if (empty($frequentItemsets) && !empty($levelCounts)) {
             $frequentItemsets = $levelCounts;
         }
 
         return $frequentItemsets;
+    }
+
+    /**
+     * Menghitung estimasi kombinasi C(n, k) untuk memilih strategi enumerasi aman.
+     */
+    private function _nCr(int $n, int $k): int
+    {
+        if ($k < 0 || $k > $n) {
+            return 0;
+        }
+        $k = min($k, $n - $k);
+        $res = 1;
+        for ($i = 1; $i <= $k; $i++) {
+            $res = intdiv($res * ($n - $k + $i), $i);
+            if ($res > 1000) {
+                return $res;
+            }
+        }
+        return $res;
+    }
+
+    /**
+     * Pembangkit kombinasi k item dengan batas maksimum jumlah kandidat.
+     */
+    private function _collectCombinationsBounded(array $items, int $k, int $start, array $current, array &$out, int $maxCount): void
+    {
+        if (count($out) >= $maxCount) {
+            return;
+        }
+        $need = $k - count($current);
+        if ($need === 0) {
+            $sorted = $current;
+            sort($sorted);
+            $out[implode('|', $sorted)] = $sorted;
+            return;
+        }
+        $limit = count($items) - $need;
+        for ($i = $start; $i <= $limit; $i++) {
+            if (count($out) >= $maxCount) {
+                return;
+            }
+            $current[] = $items[$i];
+            $this->_collectCombinationsBounded($items, $k, $i + 1, $current, $out, $maxCount);
+            array_pop($current);
+        }
     }
 
     /**
@@ -487,13 +604,17 @@ class AprioriService
             usort($merged, $sortTuples);
             $displayRules = array_map($hydrate, $merged);
         } else {
-            $takeYY = array_slice($bucketYY, 0, 25);
-            $takeYT = array_slice($bucketYT, 0, 20);
-            $takeTT = array_slice($bucketTT, 0, 15);
+            $limit = ($k <= 4) ? 60 : 30;
+            $qYY   = ($k <= 4) ? 25 : 14;
+            $qYT   = ($k <= 4) ? 20 : 10;
+            $qTT   = ($k <= 4) ? 15 : 6;
+
+            $takeYY = array_slice($bucketYY, 0, $qYY);
+            $takeYT = array_slice($bucketYT, 0, $qYT);
+            $takeTT = array_slice($bucketTT, 0, $qTT);
             $picked = array_merge($takeYY, $takeYT, $takeTT);
 
-            // Lengkapi hingga 60 bila ada kategori yang kurang dari kuota
-            $limit = 60;
+            // Lengkapi hingga kuota bila ada kategori yang kurang
             if (count($picked) < $limit) {
                 $remYY = array_slice($bucketYY, count($takeYY), $limit - count($picked));
                 $picked = array_merge($picked, $remYY);
